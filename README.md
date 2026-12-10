@@ -171,7 +171,7 @@ discriminator. The backend config fields are flattened next to `id` / `kind`;
             input_transform: "${arguments}"
           - id: summarize
             kind: transform
-            expression: "{ 'employee': steps.lookup.response.rows[0] }"
+            expression: "{ 'employee': steps.lookup.output.response.rows[0] }"
 ```
 
 ### As a resource
