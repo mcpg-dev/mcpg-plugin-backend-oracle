@@ -3,6 +3,7 @@
 //! the gateway's `is_error` signal (same contract as the http/soap/ldap/mssql
 //! backends).
 
+use mcpg_plugin_protocol::redact::REDACTED;
 use serde_json::{Value, json};
 
 /// Build a downstream-error object for the envelope's `downstreamError` slot.
@@ -107,6 +108,18 @@ pub fn catalog_envelope_schema(columns: &[&str]) -> Value {
     schema
 }
 
+/// The host, port and service of a connect string: without a `user/password@`
+/// part and without the parameters after `?`. With a `?` before the last `@`,
+/// one of the two is in a password or in a parameter: nothing is shown.
+#[must_use]
+pub fn shown_dsn(dsn: &str) -> &str {
+    let (sign_in, address) = dsn.rsplit_once('@').unwrap_or(("", dsn));
+    if sign_in.contains('?') {
+        return REDACTED;
+    }
+    address.split_once('?').map_or(address, |(shown, _)| shown)
+}
+
 /// Build the Oracle structured-content envelope returned as the
 /// `BackendResponse.payload`.
 #[allow(clippy::too_many_arguments)]
@@ -135,7 +148,7 @@ pub fn build_result_envelope(
         "toolName": tool_name,
         "profile": profile_name,
         "request": {
-            "dsn": dsn,
+            "dsn": shown_dsn(dsn),
             "op": op,
         },
         "response": response,
@@ -150,6 +163,19 @@ pub fn build_result_envelope(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shown_dsn_has_no_sign_in_and_no_parameters() {
+        assert_eq!(shown_dsn("//db:1521/ORCL"), "//db:1521/ORCL");
+        assert_eq!(shown_dsn("//db:1521/ORCL?k=v"), "//db:1521/ORCL");
+        for password in ["pw", "p/w", "p#w", "p@w"] {
+            let dsn = format!("u/{password}@//db:1521/ORCL?k=v");
+            assert_eq!(shown_dsn(&dsn), "//db:1521/ORCL", "{dsn}");
+        }
+        assert_eq!(shown_dsn("u/p?w@//db:1521/ORCL"), REDACTED);
+        assert_eq!(shown_dsn("//db:1521/ORCL?k=v@w"), REDACTED);
+        assert_eq!(shown_dsn("tnsalias"), "tnsalias");
+    }
 
     #[test]
     fn connect_failure_is_retryable_transport_error() {

@@ -43,7 +43,7 @@ mod types;
 pub mod watch;
 
 use catalog::CatalogFilterConfig;
-use envelope::{build_result_envelope, classify_error};
+use envelope::{build_result_envelope, classify_error, shown_dsn};
 use oracle::{OracleManager, OraclePool, build_pool, run_statement_blocking};
 use params::{CompiledParam, OracleBind, compile_params, evaluate_params, json_to_oracle_bind};
 pub use types::{
@@ -428,7 +428,7 @@ impl BackendPlugin for OracleBackendPlugin {
 
         debug!(
             backend = %backend_name,
-            dsn = %parsed.dsn,
+            dsn = %shown_dsn(&parsed.dsn),
             operation = parsed.operation.as_str(),
             op = parsed.op.as_str(),
             params = compiled_params.len(),
@@ -576,6 +576,7 @@ impl BackendPlugin for OracleBackendPlugin {
                     binds
                 }
                 Err(e) => {
+                    tracing::warn!(tool = %tool_name, profile = backend_name, error = %e, "an expression of the configuration failed");
                     return self
                         .finish_error(
                             &profile,

@@ -49,6 +49,18 @@ impl OracleManager {
     }
 }
 
+/// A connect error by its code. The text of the client library can quote the
+/// connect string.
+fn connect_error(error: &oracle::Error) -> String {
+    let cause = match (error.oci_code(), error.dpi_code()) {
+        (Some(code), _) => format!("ORA-{code:05}"),
+        (None, Some(code)) => format!("DPI-{code}"),
+        (None, None) => format!("{:?}", error.kind()),
+    };
+    tracing::warn!(target: "mcpg::oracle", %cause, "the connection to the database failed");
+    format!("Oracle connect/login failed: {cause}")
+}
+
 impl Manager for OracleManager {
     type Type = Connection;
     type Error = String;
@@ -58,11 +70,7 @@ impl Manager for OracleManager {
         let password = self.password.clone();
         let dsn = self.dsn.clone();
         tokio::task::spawn_blocking(move || {
-            Connection::connect(&username, &password, &dsn).map_err(|e| {
-                mcpg_plugin_protocol::redact::redact_in_text(&format!(
-                    "Oracle connect/login failed: {e}"
-                ))
-            })
+            Connection::connect(&username, &password, &dsn).map_err(|e| connect_error(&e))
         })
         .await
         .map_err(|e| format!("Oracle connect worker task failed: {e}"))?
